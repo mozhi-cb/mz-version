@@ -1,0 +1,21 @@
+import mz_version
+let v = mz_version
+
+let vs = ["1.0.0", "0.9.0", "2.1.3", "1.2.0"]
+let s = v.sort_versions(vs)
+if not s.ok {
+    echo("sort failed: " + s.error)
+} else {
+    echo("sorted: " + join(s.value, "  <  "))
+    let newest = s.value[len(s.value) - 1]
+    let r = v.parse(newest)
+    echo("newest      : " + newest + " (major " + string(r.value.major) + ")")
+    echo("bump_major  : " + v.bump_major(newest).value)
+    echo("bump_minor  : " + v.bump_minor(newest).value)
+    echo("bump_patch  : " + v.bump_patch(newest).value)
+    echo(">=1.1.0     : " + string(v.satisfies(newest, ">=1.1.0").value))
+    echo("^1.0.0      : " + string(v.satisfies(newest, "^1.0.0").value))
+    echo("~2.1.0      : " + string(v.satisfies(newest, "~2.1.0").value))
+    echo("is_valid    : " + string(v.is_valid(newest).value) + " / " + string(v.is_valid("1.2").value))
+    echo("compare 2.1.3 vs 1.2.0: " + string(v.compare("2.1.3", "1.2.0").value))
+}

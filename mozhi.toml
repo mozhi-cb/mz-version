@@ -1,0 +1,11 @@
+[package]
+name = "mz_version"
+version = "1.0.0"
+description = "Semantic versioning utilities for Mozhi (parse, compare, sort, constraints, bumps) per semver"
+authors = ["mozhi-cb"]
+license = "MIT"
+main = "src/main.mz"
+entry = "src/main.mz"
+type = "library"
+
+[dependencies]

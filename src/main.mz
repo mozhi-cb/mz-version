@@ -1,0 +1,268 @@
+# mz_version — semantic versioning utilities per semver (major.minor.patch).
+#
+# Version strings must be exactly three numeric parts: "major.minor.patch".
+# Each part is digits only, no leading zeros (except "0" itself). Prerelease
+# and build metadata ("1.2.3-alpha", "1.2.3+build") are rejected with clear
+# errors, as are missing/extra parts, empty strings and non-numeric parts.
+# Leading and trailing whitespace is tolerated.
+#
+# Numeric parts are accumulated with manual digit loops (never int() on
+# strings, which truncates through 32 bits on this build), and `format`
+# renders numbers with manual digit loops too, so the full 64-bit range is
+# handled correctly.
+#
+# ^ (caret): same major, version >= the constraint version.
+# ~ (tilde): same major AND same minor, version >= the constraint version.
+
+pub fn parse(text) {
+    if typeof(text) != "string" {
+        return { ok: false, error: "parse: expected a version string, got " + typeof(text) }
+    }
+    let s = text.trim()
+    if len(s) == 0 {
+        return { ok: false, error: "parse: version string is empty" }
+    }
+    if s.contains("-") {
+        return { ok: false, error: "parse: prerelease metadata is not supported" }
+    }
+    if s.contains("+") {
+        return { ok: false, error: "parse: build metadata is not supported" }
+    }
+    let parts = s.split(".")
+    if len(parts) != 3 {
+        return { ok: false, error: "parse: expected 'major.minor.patch' (3 numeric parts), got " + string(len(parts)) + " part(s) in '" + s + "'" }
+    }
+    let names = ["major", "minor", "patch"]
+    let nums = []
+    let pi = 0
+    while pi < 3 {
+        let part = parts[pi]
+        let pl = len(part)
+        if pl == 0 {
+            return { ok: false, error: "parse: " + names[pi] + " part is empty in '" + s + "'" }
+        }
+        if part.contains("-") {
+            return { ok: false, error: "parse: " + names[pi] + " part '" + part + "': prerelease metadata is not supported" }
+        }
+        if part.contains("+") {
+            return { ok: false, error: "parse: " + names[pi] + " part '" + part + "': build metadata is not supported" }
+        }
+        let j = 0
+        while j < pl {
+            let c = slice(part, j, j + 1)
+            if c < "0" or c > "9" {
+                return { ok: false, error: "parse: " + names[pi] + " part '" + part + "' is not numeric" }
+            }
+            j = j + 1
+        }
+        if pl > 1 and slice(part, 0, 1) == "0" {
+            return { ok: false, error: "parse: " + names[pi] + " part '" + part + "' has a leading zero" }
+        }
+        let v = 0
+        let k = 0
+        while k < pl {
+            v = v * 10 + (ord(slice(part, k, k + 1)) - 48)
+            k = k + 1
+        }
+        nums.push(v)
+        pi = pi + 1
+    }
+    return { ok: true, value: { major: nums[0], minor: nums[1], patch: nums[2] } }
+}
+
+pub fn format(major, minor, patch) {
+    if typeof(major) != "int" or typeof(minor) != "int" or typeof(patch) != "int" {
+        return { ok: false, error: "format: major, minor and patch must be ints, got " + typeof(major) + ", " + typeof(minor) + ", " + typeof(patch) }
+    }
+    if major < 0 or minor < 0 or patch < 0 {
+        return { ok: false, error: "format: version numbers must be non-negative" }
+    }
+    let render = fn(v) {
+        if v == 0 {
+            return "0"
+        }
+        let digs = []
+        let n = v
+        while n > 0 {
+            digs.push(char(48 + (n % 10)))
+            n = n / 10
+        }
+        let out = ""
+        let di = len(digs) - 1
+        while di >= 0 {
+            out = out + digs[di]
+            di = di - 1
+        }
+        return out
+    }
+    return { ok: true, value: render(major) + "." + render(minor) + "." + render(patch) }
+}
+
+pub fn compare(a, b) {
+    let pa = parse(a)
+    if pa.ok == false {
+        return { ok: false, error: "compare: first argument: " + pa.error }
+    }
+    let pb = parse(b)
+    if pb.ok == false {
+        return { ok: false, error: "compare: second argument: " + pb.error }
+    }
+    let va = pa.value
+    let vb = pb.value
+    if va.major < vb.major {
+        return { ok: true, value: -1 }
+    }
+    if va.major > vb.major {
+        return { ok: true, value: 1 }
+    }
+    if va.minor < vb.minor {
+        return { ok: true, value: -1 }
+    }
+    if va.minor > vb.minor {
+        return { ok: true, value: 1 }
+    }
+    if va.patch < vb.patch {
+        return { ok: true, value: -1 }
+    }
+    if va.patch > vb.patch {
+        return { ok: true, value: 1 }
+    }
+    return { ok: true, value: 0 }
+}
+
+pub fn is_valid(s) {
+    if typeof(s) != "string" {
+        return { ok: false, error: "is_valid: expected a string, got " + typeof(s) }
+    }
+    let r = parse(s)
+    if r.ok {
+        return { ok: true, value: true, reason: "" }
+    }
+    return { ok: true, value: false, reason: r.error }
+}
+
+pub fn satisfies(version, constraint) {
+    if typeof(version) != "string" {
+        return { ok: false, error: "satisfies: version must be a string, got " + typeof(version) }
+    }
+    if typeof(constraint) != "string" {
+        return { ok: false, error: "satisfies: constraint must be a string, got " + typeof(constraint) }
+    }
+    let c = constraint.trim()
+    let op = "="
+    let rest = c
+    if len(c) >= 2 and slice(c, 0, 2) == ">=" {
+        op = ">="
+        rest = slice(c, 2, len(c))
+    } else if len(c) >= 2 and slice(c, 0, 2) == "<=" {
+        op = "<="
+        rest = slice(c, 2, len(c))
+    } else if len(c) >= 1 and slice(c, 0, 1) == "^" {
+        op = "^"
+        rest = slice(c, 1, len(c))
+    } else if len(c) >= 1 and slice(c, 0, 1) == "~" {
+        op = "~"
+        rest = slice(c, 1, len(c))
+    } else if len(c) >= 1 and slice(c, 0, 1) == ">" {
+        op = ">"
+        rest = slice(c, 1, len(c))
+    } else if len(c) >= 1 and slice(c, 0, 1) == "<" {
+        op = "<"
+        rest = slice(c, 1, len(c))
+    } else if len(c) >= 1 and slice(c, 0, 1) == "=" {
+        op = "="
+        rest = slice(c, 1, len(c))
+    }
+    rest = rest.trim()
+    let pv = parse(version)
+    if pv.ok == false {
+        return { ok: false, error: "satisfies: version: " + pv.error }
+    }
+    let pc = parse(rest)
+    if pc.ok == false {
+        return { ok: false, error: "satisfies: constraint '" + constraint + "': " + pc.error }
+    }
+    let cv = compare(version, rest).value
+    let v = pv.value
+    let cc = pc.value
+    let res = false
+    if op == "=" {
+        res = cv == 0
+    } else if op == ">=" {
+        res = cv >= 0
+    } else if op == "<=" {
+        res = cv <= 0
+    } else if op == ">" {
+        res = cv > 0
+    } else if op == "<" {
+        res = cv < 0
+    } else if op == "^" {
+        res = v.major == cc.major and cv >= 0
+    } else if op == "~" {
+        res = v.major == cc.major and v.minor == cc.minor and cv >= 0
+    }
+    return { ok: true, value: res }
+}
+
+pub fn bump_major(v) {
+    let r = parse(v)
+    if r.ok == false {
+        return { ok: false, error: "bump_major: " + r.error }
+    }
+    return format(r.value.major + 1, 0, 0)
+}
+
+pub fn bump_minor(v) {
+    let r = parse(v)
+    if r.ok == false {
+        return { ok: false, error: "bump_minor: " + r.error }
+    }
+    return format(r.value.major, r.value.minor + 1, 0)
+}
+
+pub fn bump_patch(v) {
+    let r = parse(v)
+    if r.ok == false {
+        return { ok: false, error: "bump_patch: " + r.error }
+    }
+    return format(r.value.major, r.value.minor, r.value.patch + 1)
+}
+
+pub fn sort_versions(arr) {
+    if typeof(arr) != "array" {
+        return { ok: false, error: "sort_versions: expected an array of version strings, got " + typeof(arr) }
+    }
+    let out = []
+    let i = 0
+    while i < len(arr) {
+        let v = arr[i]
+        if typeof(v) != "string" {
+            return { ok: false, error: "sort_versions: item " + string(i) + " is a " + typeof(v) + "; expected version strings" }
+        }
+        let pv = parse(v)
+        if pv.ok == false {
+            return { ok: false, error: "sort_versions: item " + string(i) + ": " + pv.error }
+        }
+        # insertion step: rebuild `out` with v placed before the first
+        # element that is >= v (stable for duplicates)
+        let tmp = []
+        let j = 0
+        let placed = false
+        while j < len(out) {
+            if not placed {
+                if compare(out[j], v).value >= 0 {
+                    tmp.push(v)
+                    placed = true
+                }
+            }
+            tmp.push(out[j])
+            j = j + 1
+        }
+        if not placed {
+            tmp.push(v)
+        }
+        out = tmp
+        i = i + 1
+    }
+    return { ok: true, value: out }
+}

@@ -1,0 +1,123 @@
+import mz_version
+let v = mz_version
+
+# --- parse ---
+let p1 = v.parse("1.2.3")
+assert(p1.ok, "parse basic ok")
+assert_eq(p1.value.major, 1, "major")
+assert_eq(p1.value.minor, 2, "minor")
+assert_eq(p1.value.patch, 3, "patch")
+let p2 = v.parse(" 2.10.15 ")
+assert(p2.ok, "parse with surrounding spaces ok")
+assert_eq(p2.value.minor, 10, "multi-digit part")
+assert_eq(p2.value.patch, 15, "two-digit patch")
+let p3 = v.parse("0.0.1")
+assert(p3.ok, "zeros allowed")
+assert_eq(p3.value.major, 0, "zero major")
+assert_eq(p3.value.patch, 1, "zero minor")
+
+# --- parse rejects invalid inputs ---
+assert(not v.parse("1.2").ok, "missing part rejected")
+assert(v.parse("1.2").error.contains("3 numeric parts"), "missing part message")
+assert(not v.parse("1.2.3.4").ok, "extra part rejected")
+assert(v.parse("1.2.3.4").error.contains("4 part(s)"), "extra part message")
+assert(not v.parse("1.2.x").ok, "non-numeric part rejected")
+assert(v.parse("1.2.x").error.contains("not numeric"), "non-numeric message")
+assert(not v.parse("1..3").ok, "empty part rejected")
+assert(v.parse("1..3").error.contains("minor part is empty"), "empty part message")
+assert(not v.parse("01.2.3").ok, "leading zero rejected")
+assert(v.parse("01.2.3").error.contains("leading zero"), "leading zero message")
+assert(not v.parse("1.2.3-alpha").ok, "prerelease rejected")
+assert(v.parse("1.2.3-alpha").error.contains("prerelease"), "prerelease message")
+assert(not v.parse("1.2.3+build.5").ok, "build metadata rejected")
+assert(v.parse("1.2.3+build.5").error.contains("build metadata"), "build metadata message")
+assert(not v.parse("").ok, "empty string rejected")
+assert(not v.parse("v1.2.3").ok, "v prefix rejected as non-numeric")
+assert(not v.parse(42).ok, "non-string rejected")
+
+# --- format ---
+assert_eq(v.format(1, 2, 3).value, "1.2.3", "format basic")
+assert_eq(v.format(0, 0, 0).value, "0.0.0", "format zeros")
+assert_eq(v.format(10, 20, 30).value, "10.20.30", "format multi-digit")
+assert(not v.format(-1, 0, 0).ok, "format negative rejected")
+assert(v.format(-1, 0, 0).error.contains("non-negative"), "format negative message")
+assert(not v.format(1.5, 0, 0).ok, "format float rejected")
+assert(v.format(1.5, 0, 0).error.contains("must be ints"), "format float message")
+assert(not v.format("1", 0, 0).ok, "format string rejected")
+
+# --- compare ---
+assert_eq(v.compare("1.2.3", "1.2.3").value, 0, "compare equal")
+assert_eq(v.compare("1.2.3", "1.2.4").value, -1, "compare patch less")
+assert_eq(v.compare("1.2.10", "1.2.9").value, 1, "compare patch numeric order")
+assert_eq(v.compare("1.3.0", "1.2.9").value, 1, "compare minor wins")
+assert_eq(v.compare("2.0.0", "1.9.9").value, 1, "compare major wins")
+assert_eq(v.compare("0.1.0", "0.2.0").value, -1, "compare major zero")
+assert(not v.compare("one", "1.2.3").ok, "compare invalid first arg")
+assert(v.compare("one", "1.2.3").error.contains("first argument"), "compare first arg message")
+assert(not v.compare("1.2.3", "1.2").ok, "compare invalid second arg")
+assert(v.compare("1.2.3", "1.2").error.contains("second argument"), "compare second arg message")
+
+# --- is_valid ---
+assert_eq(v.is_valid("1.2.3").value, true, "is_valid accepts valid")
+assert_eq(v.is_valid("1.2.3").reason, "", "is_valid empty reason")
+assert_eq(v.is_valid("1.2").value, false, "is_valid rejects short")
+assert(v.is_valid("1.2").reason.contains("numeric parts"), "is_valid reason carries error")
+assert(not v.is_valid(9).ok, "is_valid non-string rejected")
+
+# --- satisfies: exact and ordering operators ---
+assert_eq(v.satisfies("1.2.3", "1.2.3").value, true, "bare constraint exact match")
+assert_eq(v.satisfies("1.2.4", "1.2.3").value, false, "bare constraint mismatch")
+assert_eq(v.satisfies("1.2.3", "=1.2.3").value, true, "= operator")
+assert_eq(v.satisfies("1.2.3", ">=1.2.3").value, true, ">= boundary inclusive")
+assert_eq(v.satisfies("1.2.2", ">=1.2.3").value, false, ">= below rejected")
+assert_eq(v.satisfies("1.2.3", "<=1.2.3").value, true, "<= boundary inclusive")
+assert_eq(v.satisfies("1.3.0", "<=1.2.3").value, false, "<= above rejected")
+assert_eq(v.satisfies("1.2.4", ">1.2.3").value, true, "> strictly above")
+assert_eq(v.satisfies("1.2.3", ">1.2.3").value, false, "> boundary excluded")
+assert_eq(v.satisfies("1.2.2", "<1.2.3").value, true, "< strictly below")
+assert_eq(v.satisfies("1.2.3", "<1.2.3").value, false, "< boundary excluded")
+
+# --- satisfies: caret and tilde ---
+assert_eq(v.satisfies("1.2.3", "^1.2.0").value, true, "caret same major above")
+assert_eq(v.satisfies("1.9.9", "^1.2.0").value, true, "caret high minor")
+assert_eq(v.satisfies("2.0.0", "^1.2.0").value, false, "caret next major rejected")
+assert_eq(v.satisfies("1.1.9", "^1.2.0").value, false, "caret below rejected")
+assert_eq(v.satisfies("1.2.3", "~1.2.0").value, true, "tilde same minor above")
+assert_eq(v.satisfies("1.2.99", "~1.2.10").value, true, "tilde high patch")
+assert_eq(v.satisfies("1.3.0", "~1.2.0").value, false, "tilde next minor rejected")
+assert_eq(v.satisfies("2.1.0", "~1.2.0").value, false, "tilde next major rejected")
+
+# --- satisfies: invalid arguments ---
+assert(not v.satisfies("1.2", ">=1.0.0").ok, "satisfies invalid version rejected")
+assert(v.satisfies("1.2", ">=1.0.0").error.contains("version:"), "satisfies version message")
+assert(not v.satisfies("1.2.3", ">=x").ok, "satisfies invalid constraint rejected")
+assert(v.satisfies("1.2.3", ">=x").error.contains("constraint"), "satisfies constraint message")
+assert(not v.satisfies(1, ">=1.0.0").ok, "satisfies non-string version rejected")
+
+# --- bump helpers ---
+assert_eq(v.bump_major("1.2.3").value, "2.0.0", "bump_major")
+assert_eq(v.bump_minor("1.2.3").value, "1.3.0", "bump_minor")
+assert_eq(v.bump_patch("1.2.3").value, "1.2.4", "bump_patch")
+assert_eq(v.bump_patch("0.0.0").value, "0.0.1", "bump_patch zeros")
+assert(not v.bump_major("1.2").ok, "bump_major invalid rejected")
+assert(v.bump_major("1.2").error.contains("bump_major:"), "bump error prefix")
+assert(not v.bump_minor("x.y.z").ok, "bump_minor invalid rejected")
+assert(not v.bump_patch(7).ok, "bump_patch non-string rejected")
+
+# --- sort_versions ---
+let s1 = v.sort_versions(["1.0.0", "0.9.0", "1.10.0", "1.2.0"])
+assert(s1.ok, "sort_versions ok")
+assert_eq(string(s1.value), string(["0.9.0", "1.0.0", "1.2.0", "1.10.0"]), "sorted ascending")
+let s2 = v.sort_versions(["2.0.0", "1.0.0", "2.0.0"])
+assert(s2.ok, "sort with duplicates ok")
+assert_eq(string(s2.value), string(["1.0.0", "2.0.0", "2.0.0"]), "duplicates kept")
+assert_eq(string(v.sort_versions([]).value), string([]), "sort empty array")
+let s3 = v.sort_versions(["1.2.3"])
+assert_eq(string(s3.value), string(["1.2.3"]), "sort single item")
+assert(not v.sort_versions("1.2.3").ok, "sort non-array rejected")
+assert(not v.sort_versions(["1.2.3", 5]).ok, "sort non-string item rejected")
+assert(v.sort_versions(["1.2.3", 5]).error.contains("item 1"), "sort non-string message")
+assert(not v.sort_versions(["1.2.3", "bad"]).ok, "sort invalid version rejected")
+assert(v.sort_versions(["1.2.3", "bad"]).error.contains("item 1"), "sort invalid version message")
+
+echo("mz_version: all tests passed")
